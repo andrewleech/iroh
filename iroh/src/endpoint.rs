@@ -56,8 +56,6 @@ pub use super::socket::{
     },
     transports::LocalTransportAddr,
 };
-#[cfg(wasm_browser)]
-use crate::address_lookup::PkarrResolver;
 #[cfg(not(wasm_browser))]
 use crate::dns::DnsResolver;
 #[cfg(feature = "unstable-custom-transports")]
@@ -154,14 +152,7 @@ impl From<RelayMode> for Option<TransportConfig> {
     fn from(mode: RelayMode) -> Self {
         match mode {
             RelayMode::Disabled => None,
-            RelayMode::Default => Some(TransportConfig::Relay {
-                relay_map: mode.relay_map(),
-                is_user_defined: true,
-            }),
-            RelayMode::Staging => Some(TransportConfig::Relay {
-                relay_map: mode.relay_map(),
-                is_user_defined: true,
-            }),
+            RelayMode::Default | RelayMode::Staging => None,
             RelayMode::Custom(relay_map) => Some(TransportConfig::Relay {
                 relay_map,
                 is_user_defined: true,
@@ -545,7 +536,7 @@ impl Builder {
     /// They also perform various functions related to hole punching, see the [crate docs]
     /// for more details.
     ///
-    /// By default the [number 0] relay servers are used, see [`RelayMode::Default`].
+    /// No relay servers are configured by default.
     ///
     /// When using [RelayMode::Custom], the provided `relay_map` must contain at least one
     /// configured relay endpoint.  If an invalid RelayMap is provided [`bind`]
@@ -553,7 +544,6 @@ impl Builder {
     ///
     /// [`bind`]: Builder::bind
     /// [crate docs]: crate
-    /// [number 0]: https://n0.computer
     pub fn relay_mode(mut self, relay_mode: RelayMode) -> Self {
         let transport: Option<_> = relay_mode.into();
         match transport {
@@ -673,8 +663,7 @@ impl Builder {
 
     /// Optionally sets a custom DNS resolver to use for this endpoint.
     ///
-    /// The DNS resolver is used to resolve relay hostnames, and endpoint addresses if
-    /// [`crate::address_lookup::DnsAddressLookup`] is configured.
+    /// The DNS resolver is used to resolve relay hostnames.
     ///
     /// By default, a new DNS resolver is created which is configured to use the
     /// host system's DNS configuration. You can pass a custom instance of [`DnsResolver`]
@@ -884,10 +873,9 @@ pub enum EndpointError {
 /// exported as `iroh::dns::install_android_jni_context`).
 ///
 /// If no JNI context is installed, iroh relies on panic unwinding to detect
-/// the error, and will then use Google's fallback DNS servers. Note that if
-/// your compilation profile sets `panic = "abort"`, this can't work, and thus
-/// your app will panic if using a default `DnsResolver` without first initializing
-/// the JNI context.
+/// the error and no system DNS servers will be configured. If your compilation
+/// profile sets `panic = "abort"`, the app will instead panic when constructing
+/// a default `DnsResolver` without first initializing the JNI context.
 ///
 /// [QUIC]: https://quicwg.org
 /// [`DnsResolver`]: crate::dns::DnsResolver
@@ -1926,11 +1914,9 @@ pub enum RelayMode {
     /// Disable relay servers completely.
     /// This means that neither listening nor dialing relays will be available.
     Disabled,
-    /// Use the default relay map, with production relay servers from n0.
-    ///
-    /// See [`crate::defaults::prod`] for the severs used.
+    /// No default relays are configured.
     Default,
-    /// Use the staging relay servers from n0.
+    /// No staging relays are configured.
     Staging,
     /// Use a custom relay map.
     Custom(RelayMap),
@@ -1940,9 +1926,7 @@ impl RelayMode {
     /// Returns the relay map for this mode.
     pub fn relay_map(&self) -> RelayMap {
         match self {
-            RelayMode::Disabled => RelayMap::empty(),
-            RelayMode::Default => crate::defaults::prod::default_relay_map(),
-            RelayMode::Staging => crate::defaults::staging::default_relay_map(),
+            RelayMode::Disabled | RelayMode::Default | RelayMode::Staging => RelayMap::empty(),
             RelayMode::Custom(relay_map) => relay_map.clone(),
         }
     }
@@ -1955,8 +1939,7 @@ impl RelayMode {
     /// # fn main() -> n0_error::Result<()> {
     /// # use iroh::RelayMode;
     /// RelayMode::custom([
-    ///     "https://use1-1.relay.n0.iroh.link.".parse()?,
-    ///     "https://euw-1.relay.n0.iroh.link.".parse()?,
+    ///     "https://relay.example.com".parse()?,
     /// ]);
     /// # Ok(()) }
     /// ```

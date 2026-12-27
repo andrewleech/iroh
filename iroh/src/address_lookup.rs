@@ -24,7 +24,7 @@
 //! but may only publish a subset of them based on its own constraints.
 //!
 //! To control which addresses are published to a particular service, you can supply an
-//! [`AddrFilter`] on its builder (e.g. [`PkarrPublisherBuilder::addr_filter`]).  The filter
+//! [`AddrFilter`] where supported. The filter
 //! receives the full set of addresses and returns an ordered [`Vec`], allowing you to both
 //! remove addresses you don't want published and prioritize the ones you do. Each service
 //! may apply additional filtering on top based on its own constraints, but will not publish
@@ -35,20 +35,6 @@
 //! - [`MemoryLookup`] which allows application to add and remove out-of-band addressing
 //!   information.
 //!
-//! - The [`address_lookup::DnsAddressLookup`] which performs lookups via the standard DNS systems.  To publish
-//!   to this DNS server a [`PkarrPublisher`] is needed.  [Number 0] runs a public instance
-//!   of a [`PkarrPublisher`] with attached DNS server which is globally available and a
-//!   reliable default choice.
-//!
-//! - The [`PkarrResolver`] which can perform lookups from designated [pkarr relay servers]
-//!   using HTTP.
-//!
-//! mDNS-based and Mainline-DHT-based Address Lookup services live in
-//! separate crates: [`iroh-mdns-address-lookup`] and
-//! [`iroh-mainline-address-lookup`].
-//!
-//! [`iroh-mdns-address-lookup`]: https://docs.rs/iroh-mdns-address-lookup
-//! [`iroh-mainline-address-lookup`]: https://docs.rs/iroh-mainline-address-lookup
 //!
 //! To use multiple Address Lookups simultaneously you can call [`Builder::address_lookup`].
 //! This will use [`AddressLookupServices`] under the hood, which performs lookups to all
@@ -64,41 +50,10 @@
 //! pass the Address Lookup service directly to [`Builder::address_lookup`]: All types that
 //! implement [`AddressLookup`] also have a blanket implementation of [`AddressLookupBuilder`].
 //!
-//! # Examples
-//!
-//! A very common setup is to enable DNS Address Lookup, which needs to be done in two parts as a
-//! [`PkarrPublisher`] and [`address_lookup::DnsAddressLookup`]:
-//!
-//! ```no_run
-//! # #[cfg(with_crypto_provider)]
-//! # {
-//! use iroh::{
-//!     Endpoint, SecretKey,
-//!     address_lookup::{self, AddrFilter, PkarrPublisher},
-//!     endpoint::{RelayMode, presets},
-//! };
-//!
-//! # async fn wrapper() -> n0_error::Result<()> {
-//! let ep = Endpoint::builder(presets::Minimal)
-//!     .addr_filter(AddrFilter::relay_only())
-//!     .address_lookup(PkarrPublisher::n0_dns())
-//!     .address_lookup(address_lookup::DnsAddressLookup::n0_dns())
-//!     .bind()
-//!     .await?;
-//! # Ok(())
-//! # }
-//! # }
-//! ```
 //!
 //! [`EndpointAddr`]: iroh_base::EndpointAddr
 //! [`RelayUrl`]: crate::RelayUrl
 //! [`Builder::address_lookup`]: crate::endpoint::Builder::address_lookup
-//! [`address_lookup::DnsAddressLookup`]: crate::address_lookup::DnsAddressLookup
-//! [Number 0]: https://n0.computer
-//! [`PkarrResolver`]: pkarr::PkarrResolver
-//! [`PkarrPublisher`]: pkarr::PkarrPublisher
-//! [`PkarrPublisherBuilder::addr_filter`]: pkarr::PkarrPublisherBuilder::addr_filter
-//! [pkarr relay servers]: https://pkarr.org/#servers
 //! [`MemoryLookup`]: memory::MemoryLookup
 
 use std::{
@@ -117,15 +72,20 @@ use tracing::debug;
 pub use crate::endpoint_info::{EndpointData, EndpointInfo, UserData};
 use crate::{Endpoint, endpoint::EndpointError};
 
-#[cfg(not(wasm_browser))]
+#[cfg(all(test, not(wasm_browser)))]
 pub mod dns;
 pub mod memory;
+#[cfg(test)]
 pub mod pkarr;
 
-#[cfg(not(wasm_browser))]
+#[cfg(all(test, not(wasm_browser)))]
 pub use dns::*;
 pub use memory::*;
+#[cfg(test)]
 pub use pkarr::*;
+
+#[cfg(not(test))]
+pub(crate) const DNS_STAGGERING_MS: &[u64] = &[200, 300, 600, 1000, 2000, 3000];
 
 /// Trait for structs that can be converted into [`AddressLookup`]s.
 ///

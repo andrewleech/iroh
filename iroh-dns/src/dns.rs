@@ -185,8 +185,7 @@ impl Builder {
     /// Makes the builder respect the host system's DNS configuration.
     ///
     /// We will try to read the system's DNS configuration in a platform-specific
-    /// way. If that fails for whatever reason, the resolver will be configured
-    /// to use Google's DNS servers instead.
+    /// way. If that fails, only explicitly configured nameservers are used.
     pub fn with_system_defaults(mut self) -> Self {
         self.use_system_defaults = true;
         self
@@ -238,13 +237,10 @@ impl Builder {
 /// before `main`. Apps that don't use either should call [`install_android_jni_context`]
 /// once at startup, see docs there for details.
 ///
-/// If `ndk_context` is not initialized, fetching the system config on Android will fail
-/// and the resolver will use Google's fallback DNS servers. Due to how things are
-/// implemented in `ndk_context`, detecting the failure relies on unwinding a panic.
-/// If your app uses `panic = "abort"` in its compilation profile, this doesn't work,
-/// so in that case your app will panic if no JNI context is initialized.
-/// Therefore, either make sure that the JNI context is installed, or don't use
-/// `panic = "abort"`.
+/// If `ndk_context` is not initialized, fetching the system config on Android will fail.
+/// Due to how `ndk_context` is implemented, detecting the failure relies on unwinding
+/// a panic. If your app uses `panic = "abort"`, it will panic if no JNI context is
+/// initialized.
 ///
 /// [`install_android_jni_context`]: crate::install_android_jni_context
 /// [`ndk_context`]: https://docs.rs/ndk-context
@@ -338,11 +334,9 @@ impl Inner {
 }
 
 impl DnsResolver {
-    /// Creates a new DNS resolver with sensible cross-platform defaults.
+    /// Creates a DNS resolver using the system configuration.
     ///
-    /// We first try to read the system's resolver from `/etc/resolv.conf`.
-    /// This does not work at least on some Androids, therefore we fallback
-    /// to the default `ResolverConfig` which uses e.g. Google's `8.8.8.8` or `8.8.4.4`.
+    /// If the system configuration cannot be read, no nameservers are configured.
     pub fn new() -> Self {
         Builder::default().with_system_defaults().build()
     }
@@ -731,11 +725,8 @@ impl HickoryResolver {
             match Self::system_config() {
                 Ok((config, options)) => (config, options),
                 Err(reason) => {
-                    warn!(%reason, "Failed to read the system's DNS config, using Google DNS servers as fallback.");
-                    (
-                        ResolverConfig::udp_and_tcp(&hickory_resolver::config::GOOGLE),
-                        ResolverOpts::default(),
-                    )
+                    warn!(%reason, "Failed to read the system's DNS config; no system nameservers configured.");
+                    (ResolverConfig::default(), ResolverOpts::default())
                 }
             }
         } else {

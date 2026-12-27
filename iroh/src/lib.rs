@@ -114,7 +114,7 @@
 //! endpoints understand their own network situation.  This includes offering a [QAD] server,
 //! but also a few HTTP extra endpoints as well as responding to ICMP echo requests.
 //!
-//! By default the [number 0] relay servers are used, see [`RelayMode::Default`].
+//! Configure a custom relay to use relay servers; none are configured by default.
 //!
 //!
 //! # Connections and Streams
@@ -163,10 +163,8 @@
 //! [`EndpointId`] to connect to an iroh endpoint can be an obstacle.  To address this, the
 //! [`endpoint::Builder`] allows you to configure an [`address_lookup`] service.
 //!
-//! The [`address_lookup::DnsAddressLookup`] service is an address lookup service which will publish the [`RelayUrl`]
-//! and direct addresses to a service publishing those as DNS records.  To connect it looks
-//! up the [`EndpointId`] in the DNS system to find the addressing details.  This enables
-//! connecting using only the [`EndpointId`] which is often more convenient and resilient.
+//! Applications can provide their own lookup service, or use
+//! [`address_lookup::MemoryLookup`] for addresses obtained out of band.
 //!
 //! See [the Address Lookup module] for more details.
 //!
@@ -254,9 +252,6 @@
 //! [`PublicKey`]: crate::PublicKey
 //! [`RelayUrl`]: crate::RelayUrl
 //! [`address_lookup`]: crate::endpoint::Builder::address_lookup
-//! [`address_lookup::DnsAddressLookup`]: crate::address_lookup::DnsAddressLookup
-//! [number 0]: https://n0.computer
-//! [`RelayMode::Default`]: crate::RelayMode::Default
 //! [the Address Lookup module]: crate::address_lookup
 //! [`Connection::open_bi`]: crate::endpoint::Connection::open_bi
 //! [`Connection::accept_bi`]: crate::endpoint::Connection::accept_bi

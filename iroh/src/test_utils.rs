@@ -11,7 +11,9 @@ use iroh_relay::{
 };
 use tokio::sync::oneshot;
 
-pub use self::{dns_and_pkarr_servers::DnsPkarrServer, qlog::QlogFileGroup};
+pub use self::qlog::QlogFileGroup;
+#[cfg(test)]
+pub use self::dns_and_pkarr_servers::DnsPkarrServer;
 
 mod qlog;
 #[cfg(feature = "unstable-custom-transports")]
@@ -80,6 +82,7 @@ pub async fn run_relay_server_with_access(
     Ok((n, url, server))
 }
 
+#[cfg(test)]
 mod dns_and_pkarr_servers {
     use std::{net::SocketAddr, time::Duration};
 
@@ -184,6 +187,7 @@ mod dns_and_pkarr_servers {
     }
 }
 
+#[cfg(test)]
 pub(crate) mod dns_server {
     use std::{
         future::Future,
@@ -281,6 +285,7 @@ pub(crate) mod dns_server {
     }
 }
 
+#[cfg(test)]
 pub(crate) mod pkarr_relay {
     use std::{
         future::IntoFuture,
@@ -359,6 +364,7 @@ pub(crate) mod pkarr_relay {
     }
 }
 
+#[cfg(test)]
 pub(crate) mod pkarr_dns_state {
     use std::{
         collections::{HashMap, hash_map},
