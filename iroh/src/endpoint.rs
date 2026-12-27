@@ -3873,7 +3873,7 @@ mod tests {
         ep.set_alpns(vec![b"test".into()]);
 
         info!("Insert Relay returns None");
-        let relay_config = crate::defaults::staging::default_na_east_relay();
+        let relay_config = RelayConfig::from("https://relay.example".parse::<RelayUrl>()?);
         assert!(
             ep.insert_relay("localhost:300".parse()?, Arc::new(relay_config))
                 .await

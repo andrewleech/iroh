@@ -322,13 +322,12 @@ mod tests {
     use tracing::debug;
 
     use super::*;
-    use crate::defaults::staging;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn test_relay_datagram_queue() {
         let capacity = 16;
         let (sender, mut receiver) = mpsc::channel(capacity);
-        let url = staging::default_na_east_relay().url;
+        let url: RelayUrl = "https://relay.example".parse().unwrap();
 
         let mut tasks = JoinSet::new();
 

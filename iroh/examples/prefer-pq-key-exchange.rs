@@ -44,7 +44,6 @@ async fn main() -> Result<()> {
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await?;
-    server.online().await;
     let server_addr = server.addr();
     println!("server  addr: {server_addr:?}");
 
@@ -71,7 +70,6 @@ async fn main() -> Result<()> {
     });
 
     let client = Endpoint::builder(N0).crypto_provider(pq).bind().await?;
-    client.online().await;
     let conn = client.connect(server_addr, ALPN).await.anyerr()?;
     println!("client  handshake done (X25519MLKEM768 preferred, classical kx kept as fallback)");
 

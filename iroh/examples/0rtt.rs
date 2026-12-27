@@ -1,13 +1,12 @@
-use std::{env, str::FromStr, time::Instant};
+use std::{env, net::SocketAddr, str::FromStr, time::Instant};
 
 use clap::Parser;
 use data_encoding::HEXLOWER;
 use iroh::{
-    EndpointId, SecretKey,
+    EndpointAddr, EndpointId, SecretKey, TransportAddr,
     endpoint::{RecvStream, SendStream, ZeroRttStatus, presets},
 };
 use n0_error::{Result, StackResultExt, StdResultExt};
-use n0_future::StreamExt;
 use tracing::{info, trace};
 
 const PINGPONG_ALPN: &[u8] = b"0rtt-pingpong";
@@ -15,7 +14,11 @@ const PINGPONG_ALPN: &[u8] = b"0rtt-pingpong";
 #[derive(Parser)]
 struct Args {
     /// The endpoint id to connect to. If not set, the program will start a server.
+    #[clap(requires = "address")]
     endpoint_id: Option<EndpointId>,
+    /// Direct socket address of the remote endpoint.
+    #[clap(long)]
+    address: Option<SocketAddr>,
     /// Number of rounds to run.
     #[clap(long, default_value = "100")]
     rounds: u64,
@@ -68,19 +71,14 @@ async fn connect(args: Args) -> Result<()> {
         .keylog(true)
         .bind()
         .await?;
-    // ensure we have resolved the remote_id before connecting
-    // so we get a more accurate connection timing
-    let mut address_lookup_stream = endpoint.address_lookup()?.resolve(remote_id);
-    let _item = address_lookup_stream
-        .next()
-        .await
-        .context("failed to lookup remote")?;
+    let address = args.address.context("remote address required")?;
+    let remote = EndpointAddr::from_parts(remote_id, [TransportAddr::Ip(address)]);
 
     let t0 = Instant::now();
     for i in 0..args.rounds {
         let t0 = Instant::now();
         let connecting = endpoint
-            .connect_with_opts(remote_id, PINGPONG_ALPN, Default::default())
+            .connect_with_opts(remote.clone(), PINGPONG_ALPN, Default::default())
             .await?;
         let connection = if args.disable_0rtt {
             let connection = connecting.await.anyerr()?;
@@ -140,6 +138,7 @@ async fn accept(_args: Args) -> Result<()> {
         .bind()
         .await?;
     println!("endpoint id: {}", endpoint.id());
+    println!("direct addresses: {:?}", endpoint.addr().ip_addrs().collect::<Vec<_>>());
 
     let accept = async move {
         while let Some(incoming) = endpoint.accept().await {

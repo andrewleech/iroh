@@ -34,8 +34,6 @@ async fn main() -> Result {
         .bind()
         .instrument(info_span!("server"))
         .await?;
-    // Wait for our endpoint to be fully online.
-    server.online().await;
     let server_addr = server.addr();
 
     // Spawn a task that creates `count` client endpoints that each connect to our server.

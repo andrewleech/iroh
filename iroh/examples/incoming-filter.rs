@@ -59,7 +59,6 @@ fn filter(incoming: &Incoming) -> IncomingFilterOutcome {
 async fn main() -> Result<()> {
     let endpoint = Endpoint::bind(presets::N0).await?;
 
-    endpoint.online().await;
     let addr = endpoint.addr();
     println!("Node ID: {}", endpoint.id());
     println!("Listening on: {addr:?}");

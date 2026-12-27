@@ -24,8 +24,6 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
     let router = start_accept_side().await?;
 
-    // wait for the endpoint to be online
-    router.endpoint().online().await;
 
     connect_side(router.endpoint().addr()).await?;
 

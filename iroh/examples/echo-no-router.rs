@@ -20,8 +20,6 @@ const ALPN: &[u8] = b"iroh-example/echo/0";
 async fn main() -> Result<()> {
     let endpoint = start_accept_side().await?;
 
-    // wait for the endpoint to be online
-    endpoint.online().await;
 
     connect_side(endpoint.addr()).await?;
 

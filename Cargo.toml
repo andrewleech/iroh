@@ -2,11 +2,11 @@
 members = [
   "iroh-base",
   "iroh-dns",
-  "iroh-dns-server",
   "iroh",
   "iroh/bench",
   "iroh-relay",
 ]
+exclude = ["iroh-dns-server"]
 resolver = "2"
 
 [profile.release]

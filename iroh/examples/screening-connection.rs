@@ -28,8 +28,6 @@ const ALPN: &[u8] = b"iroh-example/screening-connection/0";
 #[tokio::main]
 async fn main() -> Result<()> {
     let router = start_accept_side().await?;
-    // Wait for the endpoint to be reachable
-    router.endpoint().online().await;
     let endpoint_addr = router.endpoint().addr();
 
     // call connect three times. connection index 1 will be an odd number, and rejected.

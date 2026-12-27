@@ -17,8 +17,8 @@
 //! # Run a provider endpoint on a device
 //! cargo run --example transfer --release --all-features -- provide
 //!
-//! # And connect to the provider endpoint from another device
-//! cargo run --example transfer --release --all-features -- fetch PROVIDER_ENDPOINT_ID
+//! # Connect using a direct address printed by the provider
+//! cargo run --example transfer --release --all-features -- fetch PROVIDER_ENDPOINT_ID --remote-direct-address PROVIDER_ADDRESS
 //! ```
 
 use std::{
@@ -40,12 +40,8 @@ use indicatif::HumanBytes;
 use ipnet::{Ipv4Net, Ipv6Net};
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr,
-    address_lookup::{
-        AddrFilter,
-        dns::DnsAddressLookup,
-        pkarr::{N0_DNS_PKARR_RELAY_PROD, N0_DNS_PKARR_RELAY_STAGING, PkarrPublisher},
-    },
-    dns::{DnsResolver, N0_DNS_ENDPOINT_ORIGIN_PROD, N0_DNS_ENDPOINT_ORIGIN_STAGING},
+    address_lookup::AddrFilter,
+    dns::DnsResolver,
     endpoint::{
         BindOpts, Connection, ConnectionError, PathEvent, PathId, QuicTransportConfig, RecvStream,
         SendStream, VarInt, WriteError, presets,
@@ -62,15 +58,11 @@ use tokio::{
 };
 use tracing::{Instrument, Span, debug, error, info, info_span, instrument, warn};
 use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
-use url::Url;
 
 /// ALPN of our transport protocol.
 const TRANSFER_ALPN: &[u8] = b"n0/iroh/transfer/example/1";
 
 const DEV_RELAY_URL: &str = "http://localhost:3340";
-const DEV_PKARR_RELAY_URL: &str = "http://localhost:8080/pkarr";
-const DEV_DNS_ORIGIN_DOMAIN: &str = "irohdns.example";
-const DEV_DNS_SERVER: &str = "127.0.0.1:5300";
 
 /// Connection error code for a gracefully closed connection.
 const GRACEFUL_CLOSE: VarInt = VarInt::from_u32(1);
@@ -158,15 +150,13 @@ struct LogSettings {
 
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq, clap::ValueEnum, Serialize)]
 enum Env {
-    /// Use the production servers hosted by number0.
+    /// Do not configure a default relay.
     Prod,
-    /// Use the staging servers hosted by number0.
+    /// Do not configure a staging relay.
     #[default]
     Staging,
     /// Use localhost servers.
     ///
-    /// To run the DNS server:
-    ///     cargo run --bin iroh-dns-server
     /// To run the relay server:
     ///     cargo run --bin iroh-relay --features server -- --dev
     Dev,
@@ -180,23 +170,6 @@ impl Env {
             Env::Dev => RelayMode::Custom(RelayMap::from(
                 RelayUrl::from_str(DEV_RELAY_URL).expect("valid url"),
             )),
-        }
-    }
-
-    fn pkarr_relay_url(self) -> Url {
-        match self {
-            Env::Prod => N0_DNS_PKARR_RELAY_PROD.parse(),
-            Env::Staging => N0_DNS_PKARR_RELAY_STAGING.parse(),
-            Env::Dev => DEV_PKARR_RELAY_URL.parse(),
-        }
-        .expect("valid url")
-    }
-
-    fn dns_origin_domain(self) -> String {
-        match self {
-            Env::Prod => N0_DNS_ENDPOINT_ORIGIN_PROD.to_string(),
-            Env::Staging => N0_DNS_ENDPOINT_ORIGIN_STAGING.to_string(),
-            Env::Dev => DEV_DNS_ORIGIN_DOMAIN.to_string(),
         }
     }
 }
@@ -269,7 +242,7 @@ impl Request {
 #[derive(Debug, Clone, clap::Parser, Serialize)]
 #[serde(tag = "kind")]
 struct EndpointArgs {
-    /// Set the environment for relay, pkarr, and DNS servers.
+    /// Set the relay environment.
     ///
     /// If other options are set, those will override the environment defaults.
     #[clap(short, long, value_enum, default_value_t)]
@@ -285,27 +258,12 @@ struct EndpointArgs {
     /// Disable relays completely.
     #[clap(long, conflicts_with = "relay_url")]
     no_relay: bool,
-    /// Disable Address Lookup completely.
-    #[clap(long, conflicts_with_all = ["pkarr_relay_url", "no_pkarr_publish", "dns_origin_domain", "no_dns_resolve"])]
-    no_address_lookup: bool,
     /// If set no direct connections will be established.
     #[clap(long)]
     relay_only: bool,
-    /// Use a custom pkarr server.
-    #[clap(long)]
-    pkarr_relay_url: Option<Url>,
-    /// Disable publishing endpoint info to pkarr.
-    #[clap(long, conflicts_with = "pkarr_relay_url")]
-    no_pkarr_publish: bool,
-    /// Use a custom domain when resolving endpoint info via DNS.
-    #[clap(long)]
-    dns_origin_domain: Option<String>,
-    /// Use a custom DNS server for resolving relay and endpoint info domains.
+    /// Use a custom DNS server for resolving relay hostnames.
     #[clap(long)]
     dns_server: Option<String>,
-    /// Do not resolve endpoint info via DNS.
-    #[clap(long)]
-    no_dns_resolve: bool,
     #[clap(long)]
     /// Enable mDNS Address Lookup.
     mdns: bool,
@@ -451,6 +409,10 @@ async fn run_command(command: Commands, endpoint: &Endpoint, output: Output) -> 
             size,
             duration,
         } => {
+            ensure_any!(
+                remote_relay_url.is_some() || !remote_direct_address.is_empty(),
+                "provide --remote-relay-url or --remote-direct-address"
+            );
             let length = match (size, duration) {
                 (Some(size), None) => Length::Size(size),
                 (None, Some(duration)) => Length::Duration(Duration::from_secs(duration)),
@@ -475,6 +437,8 @@ impl EndpointArgs {
         output: Output,
         log: Option<&LogSettings>,
     ) -> Result<Endpoint> {
+        let has_relay = !self.no_relay && (!self.relay_url.is_empty() || self.env == Env::Dev);
+        ensure_any!(!self.relay_only || has_relay, "--relay-only requires a relay");
         let mut builder = Endpoint::builder(presets::Minimal);
         if self.no_relay {
             // nothing to do
@@ -508,21 +472,6 @@ impl EndpointArgs {
             }
         }
 
-        if !self.no_address_lookup {
-            if !self.no_pkarr_publish {
-                let url = self
-                    .pkarr_relay_url
-                    .unwrap_or_else(|| self.env.pkarr_relay_url());
-                builder = builder.address_lookup(PkarrPublisher::builder(url));
-            }
-
-            if !self.no_dns_resolve {
-                let domain = self
-                    .dns_origin_domain
-                    .unwrap_or_else(|| self.env.dns_origin_domain());
-                builder = builder.address_lookup(DnsAddressLookup::builder(domain));
-            }
-        }
 
         if let Some(host) = self.dns_server {
             let addr = tokio::net::lookup_host(host)
@@ -530,9 +479,6 @@ impl EndpointArgs {
                 .std_context("Failed to resolve DNS server address")?
                 .next()
                 .std_context("Failed to resolve DNS server address")?;
-            builder = builder.dns_resolver(DnsResolver::with_nameserver(addr));
-        } else if self.env == Env::Dev {
-            let addr = DEV_DNS_SERVER.parse().expect("valid addr");
             builder = builder.dns_resolver(DnsResolver::with_nameserver(addr));
         }
 
@@ -598,7 +544,7 @@ impl EndpointArgs {
 
         if self.relay_only {
             endpoint.online().await;
-        } else if !self.no_relay {
+        } else if has_relay {
             timeout(Duration::from_secs(3), endpoint.online())
                 .await
                 .ok();

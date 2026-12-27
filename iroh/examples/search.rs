@@ -17,9 +17,9 @@
 //!
 //! In another terminal, run
 //!
-//!     cargo run --example search -- query <endpoint-id> hello
+//!     cargo run --example search -- query <endpoint-id> <address> hello
 //!
-//! Replace <endpoint-id> with the endpoint id from above. This will connect to the listening endpoint with our
+//! Replace <endpoint-id> and <address> with values printed by the listening endpoint. This connects with our
 //! protocol and query for the string `hello`. The listening endpoint will return a number of how many
 //! strings match the query.
 //!
@@ -29,11 +29,11 @@
 //!
 //! That's it! Follow along in the code below, we added a bunch of comments to explain things.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, net::SocketAddr, sync::Arc};
 
 use clap::Parser;
 use iroh::{
-    Endpoint, EndpointId,
+    Endpoint, EndpointAddr, EndpointId, TransportAddr,
     endpoint::{Connection, presets},
     protocol::{AcceptError, ProtocolHandler, Router},
 };
@@ -58,6 +58,8 @@ pub enum Command {
     Query {
         /// The endpoint id of the endpoint we want to query.
         endpoint_id: EndpointId,
+        /// A direct address of the endpoint we want to query.
+        address: SocketAddr,
         /// The text we want to match.
         query: String,
     },
@@ -90,6 +92,7 @@ async fn main() -> Result<()> {
         Command::Listen { text } => {
             let endpoint_id = router.endpoint().id();
             println!("our endpoint id: {endpoint_id}");
+            println!("our direct addresses: {:?}", router.endpoint().addr().ip_addrs().collect::<Vec<_>>());
 
             // Insert the text strings as blobs and index them.
             for text in text.into_iter() {
@@ -99,11 +102,12 @@ async fn main() -> Result<()> {
             // Wait for Ctrl-C to be pressed.
             tokio::signal::ctrl_c().await.anyerr()?;
         }
-        Command::Query { endpoint_id, query } => {
+        Command::Query { endpoint_id, address, query } => {
             // Query the remote endpoint.
             // This will send the query over our protocol, read hashes on the reply stream,
             // and download each hash over iroh-blobs.
-            let num_matches = proto.query_remote(endpoint_id, &query).await?;
+            let addr = EndpointAddr::from_parts(endpoint_id, [TransportAddr::Ip(address)]);
+            let num_matches = proto.query_remote(addr, &query).await?;
 
             // Print out our query results.
             println!("Found {num_matches} matches");
@@ -171,11 +175,9 @@ impl BlobSearch {
     }
 
     /// Query a remote endpoint, download all matching blobs and print the results.
-    pub async fn query_remote(&self, endpoint_id: EndpointId, query: &str) -> Result<u64> {
-        // Establish a connection to our endpoint.
-        // We use the default address lookup in iroh, so we can connect by endpoint id without
-        // providing further information.
-        let conn = self.endpoint.connect(endpoint_id, ALPN).await?;
+    pub async fn query_remote(&self, endpoint_addr: EndpointAddr, query: &str) -> Result<u64> {
+        // Establish a connection using the out-of-band endpoint address.
+        let conn = self.endpoint.connect(endpoint_addr, ALPN).await?;
 
         // Open a bi-directional in our connection.
         let (mut send, mut recv) = conn.open_bi().await.anyerr()?;
